@@ -11,6 +11,7 @@
     <ApplicationIcon>Resources/app.ico</ApplicationIcon>
     <RootNamespace>CaseBattleHelper</RootNamespace>
     <AssemblyName>CaseBattleHelper</AssemblyName>
+    <Version>1.0.1</Version>
   </PropertyGroup>
 
 
