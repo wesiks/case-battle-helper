@@ -74,7 +74,6 @@ public sealed class DropItem
 
     private static IEnumerable<string> GetFormatVariants(string name)
     {
-        // Prefer PNG first since GDI+ Image.FromStream cannot natively decode WebP.
         if (name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
         {
             yield return name.Substring(0, name.Length - 5) + ".png";

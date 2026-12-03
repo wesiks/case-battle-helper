@@ -2,10 +2,10 @@
 
 # Case Battle Helper
 
-Мониторинг и анализ ленты дропов `case-battle.ac` в реальном времени для Windows.
+Мониторинг и анализ ленты дропов `case-battle.mba` в реальном времени для Windows и Linux.
 
 [![.NET 8.0](https://img.shields.io/badge/.NET-8.0-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/8.0)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/wesiks/case-battle-helper)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=flat-square)](https://github.com/wesiks/case-battle-helper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)](LICENSE)
 
 </div>
@@ -43,8 +43,9 @@
 
 ## Системные требования
 
-- **ОС:** Windows 10 / Windows 11 (64-bit)
-- **Среда выполнения:** [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) *(не требуется при публикации в режиме `--self-contained true`)*
+- **Windows:** Windows 10 / Windows 11 (64-bit)
+- **Linux:** любой современный дистрибутив x64 (X11 / Wayland)
+- **Среда выполнения:** [.NET 8.0 Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) *(не требуется для готовых сборок из раздела Releases)*
 
 ---
 
@@ -53,23 +54,20 @@
 ```bash
 git clone https://github.com/wesiks/case-battle-helper.git
 cd case-battle-helper
+```
 
-# Сборка и запуск
+### Windows
+
+```bash
 dotnet run -c Release
+dotnet publish CaseBattleHelper.csproj -c Release -r win-x64 -p:PublishSingleFile=true --self-contained true -o ./publish-win
 ```
 
-### Сборка одного `.exe` файла
-
-С требованием установленного .NET 8.0 Desktop Runtime:
+### Linux
 
 ```bash
-dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true --self-contained false -o ./publish
-```
-
-Полностью автономный `.exe` (без необходимости устанавливать .NET на целевом ПК):
-
-```bash
-dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true --self-contained true -o ./publish
+dotnet run --project Linux/CaseBattleHelper.Linux.csproj -c Release
+dotnet publish Linux/CaseBattleHelper.Linux.csproj -c Release -r linux-x64 -p:PublishSingleFile=true --self-contained true -o ./publish-linux
 ```
 
 ---

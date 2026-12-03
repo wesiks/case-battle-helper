@@ -11,7 +11,8 @@
     <ApplicationIcon>Resources/app.ico</ApplicationIcon>
     <RootNamespace>CaseBattleHelper</RootNamespace>
     <AssemblyName>CaseBattleHelper</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Linux\**</DefaultItemExcludes>
   </PropertyGroup>
 
 

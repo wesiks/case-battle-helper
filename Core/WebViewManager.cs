@@ -1,12 +1,10 @@
 using System;
-using System.Drawing;
 using System.IO;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 using CaseBattleHelper.Models;
 using CaseBattleHelper.Protection;
 
@@ -30,9 +28,8 @@ public sealed class WebViewManager : IDisposable
         _onLogMessage = onLogMessage;
     }
 
-    public void Attach(Control parent)
+    public void Attach(object? _ = null)
     {
-        _ = parent;
         if (_initialized) return;
         _initialized = true;
 
