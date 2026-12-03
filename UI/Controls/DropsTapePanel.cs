@@ -18,6 +18,9 @@ public sealed class DropsTapePanel : Panel
 
     private readonly List<DropItem> _items = new();
     private readonly ConcurrentDictionary<string, Image> _imageCache;
+    private readonly Font _nameFont = UITheme.GetFont(8f);
+    private readonly Font _priceFont = UITheme.GetFont(12f, FontStyle.Bold);
+    private readonly Font _multFont = UITheme.GetFont(7f, FontStyle.Bold);
     private int _visibleSlots = 8;
 
     public int VisibleSlots => _visibleSlots;
@@ -29,6 +32,17 @@ public sealed class DropsTapePanel : Panel
         BackColor = Color.Transparent;
         Height = 200;
         Resize += (_, _) => Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _nameFont.Dispose();
+            _priceFont.Dispose();
+            _multFont.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     public void UpdateItems(IEnumerable<DropItem> items)
@@ -82,27 +96,24 @@ public sealed class DropsTapePanel : Panel
             }
 
             string displayName = item.Name.Length <= 34 ? item.Name : item.Name.Substring(0, 32) + "…";
-            using (Font font = UITheme.GetFont(8f))
             using (var textBrush = new SolidBrush(UITheme.TextWhite))
             {
                 var layoutRect = new RectangleF(x + 10, y + 100, 120f, 38f);
-                g.DrawString(displayName, font, textBrush, layoutRect);
+                g.DrawString(displayName, _nameFont, textBrush, layoutRect);
             }
 
-            using (Font priceFont = UITheme.GetFont(12f, FontStyle.Bold))
             using (var priceBrush = new SolidBrush(tier.Price))
             {
                 string priceText = $"{item.Price:0}₽";
-                float priceWidth = g.MeasureString(priceText, priceFont).Width;
-                g.DrawString(priceText, priceFont, priceBrush, x + (CardWidth - priceWidth) / 2f, y + 142);
+                float priceWidth = g.MeasureString(priceText, _priceFont).Width;
+                g.DrawString(priceText, _priceFont, priceBrush, x + (CardWidth - priceWidth) / 2f, y + 142);
             }
 
             if (item.Multiplier >= 3.0)
             {
                 string multText = $"×{item.Multiplier:0.0}";
-                using Font multFont = UITheme.GetFont(7f, FontStyle.Bold);
                 using SolidBrush multBrush = new SolidBrush(UITheme.AccentOrange);
-                g.DrawString(multText, multFont, multBrush, x + CardWidth - 36, y + 10);
+                g.DrawString(multText, _multFont, multBrush, x + CardWidth - 36, y + 10);
             }
         }
     }

@@ -97,7 +97,16 @@ public static class UITheme
     public static GraphicsPath CreateRoundedRectangle(Rectangle bounds, int radius)
     {
         var path = new GraphicsPath();
-        int diameter = radius * 2;
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return path;
+
+        int diameter = Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height));
+        if (diameter <= 0)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+
         path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180f, 90f);
         path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270f, 90f);
         path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0f, 90f);

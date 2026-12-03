@@ -74,19 +74,26 @@ public sealed class DropItem
 
     private static IEnumerable<string> GetFormatVariants(string name)
     {
-        yield return name;
-        if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return name.Substring(0, name.Length - 4) + ".webp";
-        }
-        else if (name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+        // Prefer PNG first since GDI+ Image.FromStream cannot natively decode WebP.
+        if (name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
         {
             yield return name.Substring(0, name.Length - 5) + ".png";
+            yield return name;
+        }
+        else if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return name;
+            yield return name.Substring(0, name.Length - 4) + ".webp";
         }
         else if (!name.Contains('.'))
         {
             yield return name + ".png";
+            yield return name;
             yield return name + ".webp";
+        }
+        else
+        {
+            yield return name;
         }
     }
 
@@ -209,31 +216,44 @@ public sealed class DropItem
 
     private static string BuildSkinUrl(int id, string img)
     {
-        if (string.IsNullOrWhiteSpace(img)) return "";
-        string trimmed = img.Trim();
-        if (trimmed.StartsWith("//", StringComparison.Ordinal)) return "https:" + trimmed;
-        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return trimmed;
-
-        string[] prefixes = { "thumb-", "middle-", "large-", "small-" };
-        foreach (var p in prefixes)
+        if (!TryNormalizeRelativeImage(img, out string normalized))
         {
-            if (trimmed.StartsWith(p, StringComparison.OrdinalIgnoreCase))
-            {
-                trimmed = trimmed.Substring(p.Length);
-                break;
-            }
+            return normalized;
         }
 
-        if (!trimmed.Contains('.')) trimmed += ".png";
-        return $"{CdnSkinBase}{id}/middle-{trimmed}";
+        return $"{CdnSkinBase}{id}/middle-{normalized}";
     }
 
     private static string BuildCaseUrl(int id, string img)
     {
-        if (string.IsNullOrWhiteSpace(img)) return "";
+        if (!TryNormalizeRelativeImage(img, out string normalized))
+        {
+            return normalized;
+        }
+
+        return id > 0 ? $"{CdnCaseBase}{id}/middle-{normalized}" : $"{CdnBaseUrl}images/case/middle-{normalized}";
+    }
+
+    private static bool TryNormalizeRelativeImage(string img, out string result)
+    {
+        if (string.IsNullOrWhiteSpace(img))
+        {
+            result = "";
+            return false;
+        }
+
         string trimmed = img.Trim();
-        if (trimmed.StartsWith("//", StringComparison.Ordinal)) return "https:" + trimmed;
-        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return trimmed;
+        if (trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            result = "https:" + trimmed;
+            return false;
+        }
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            result = trimmed;
+            return false;
+        }
 
         string[] prefixes = { "thumb-", "middle-", "large-", "small-" };
         foreach (var p in prefixes)
@@ -245,8 +265,13 @@ public sealed class DropItem
             }
         }
 
-        if (!trimmed.Contains('.')) trimmed += ".png";
-        return id > 0 ? $"{CdnCaseBase}{id}/middle-{trimmed}" : $"{CdnBaseUrl}images/case/middle-{trimmed}";
+        if (!trimmed.Contains('.'))
+        {
+            trimmed += ".png";
+        }
+
+        result = trimmed;
+        return true;
     }
 
     private static double ParseDouble(JsonElement elem)

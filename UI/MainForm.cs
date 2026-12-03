@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CaseBattleHelper.Core;
 using CaseBattleHelper.Models;
+using CaseBattleHelper.Protection;
 using CaseBattleHelper.UI.Controls;
 
 namespace CaseBattleHelper.UI;
@@ -18,10 +19,12 @@ namespace CaseBattleHelper.UI;
 public sealed class MainForm : Form
 {
     private const int MaxLogLines = 140;
+    private const int MaxCachedImages = 256;
 
     private readonly DropAnalyzer _analyzer;
     private readonly ConcurrentQueue<(string Kind, object Payload)> _eventQueue = new();
     private readonly ConcurrentDictionary<string, Image> _imageCache = new();
+    private readonly Queue<string> _imageCacheOrder = new();
     private readonly LinkedList<DropItem> _recentDrops = new();
     private readonly HashSet<string> _pendingDownloads = new();
     private readonly object _downloadLock = new();
@@ -61,9 +64,9 @@ public sealed class MainForm : Form
 
         SetAppIcon();
 
-        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
-        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://case-battle.ac/");
-        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Origin", "https://case-battle.ac");
+        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", VaultConfig.UserAgent);
+        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Referer", VaultConfig.TargetSiteUrl);
+        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Origin", VaultConfig.TargetOrigin);
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "image/*,*/*;q=0.8");
 
         var header = new HeaderPanel();
@@ -366,8 +369,17 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             _uiUpdateTimer.Stop();
+            _uiUpdateTimer.Dispose();
             _licenseCheckTimer.Stop();
+            _licenseCheckTimer.Dispose();
             _httpClient.Dispose();
+
+            foreach (var img in _imageCache.Values)
+            {
+                img.Dispose();
+            }
+            _imageCache.Clear();
+            _imageCacheOrder.Clear();
         };
 
         Shown += (_, _) => BeginInvoke(UpdateLicenseBarLayout);
@@ -441,12 +453,13 @@ public sealed class MainForm : Form
 
         if (newDrops.Count == 0) return;
 
-        SignalResult signal = _analyzer.ProcessDrops(newDrops);
-
+        SignalResult? latestSignal = null;
         foreach (var drop in newDrops)
         {
+            latestSignal = _analyzer.ProcessDrop(drop);
             _recentDrops.AddFirst(drop);
             QueueImageDownload(drop.Image);
+            AppendDropLog(drop, latestSignal);
         }
 
         while (_recentDrops.Count > 14)
@@ -456,13 +469,9 @@ public sealed class MainForm : Form
 
         _tapePanel.UpdateItems(_recentDrops);
 
-        if (signal != null)
+        if (latestSignal != null)
         {
-            UpdateScoreUi(signal);
-            foreach (var drop in newDrops)
-            {
-                AppendDropLog(drop, signal);
-            }
+            UpdateScoreUi(latestSignal);
         }
 
         _slotsCountLabel.Text = $"slots {_tapePanel.VisibleSlots}  ·  +{newDrops.Count}  ·  icons live";
@@ -483,42 +492,47 @@ public sealed class MainForm : Form
         {
             try
             {
-                byte[]? bytes = null;
+                Image? thumb = null;
                 foreach (string candidate in DropItem.GetCandidateImageUrls(url))
                 {
                     try
                     {
                         using var resp = await _httpClient.GetAsync(candidate);
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            string type = resp.Content.Headers.ContentType?.MediaType ?? "";
-                            if (type.Length == 0 || type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                            {
-                                bytes = await resp.Content.ReadAsByteArrayAsync();
-                                if (bytes != null && bytes.Length > 200)
-                                    break;
-                                bytes = null;
-                            }
-                        }
+                        if (!resp.IsSuccessStatusCode)
+                            continue;
+
+                        string type = resp.Content.Headers.ContentType?.MediaType ?? "";
+                        if (type.Length > 0 && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        byte[] bytes = await resp.Content.ReadAsByteArrayAsync();
+                        if (bytes.Length <= 200)
+                            continue;
+
+                        await using var ms = new MemoryStream(bytes);
+                        using var original = Image.FromStream(ms);
+                        thumb = ResizeImage(original, 68);
+                        break;
                     }
                     catch
                     {
+                        thumb?.Dispose();
+                        thumb = null;
                     }
                 }
 
-                if (bytes != null && bytes.Length > 0)
+                if (thumb != null)
                 {
-                    await using var ms = new MemoryStream(bytes);
-                    using var original = Image.FromStream(ms);
-                    Image thumb = ResizeImage(original, 68);
-
                     if (IsHandleCreated && !IsDisposed)
                     {
-                        BeginInvoke(() =>
+                        try
                         {
-                            _imageCache[url] = thumb;
-                            _tapePanel.Invalidate();
-                        });
+                            BeginInvoke(() => CacheAndRefreshImage(url, thumb));
+                        }
+                        catch
+                        {
+                            thumb.Dispose();
+                        }
                     }
                     else
                     {
@@ -537,6 +551,57 @@ public sealed class MainForm : Form
                 }
             }
         });
+    }
+
+    private void CacheAndRefreshImage(string url, Image thumb)
+    {
+        if (IsDisposed)
+        {
+            thumb.Dispose();
+            return;
+        }
+
+        if (_imageCache.TryAdd(url, thumb))
+        {
+            _imageCacheOrder.Enqueue(url);
+            EvictStaleImages();
+        }
+        else
+        {
+            thumb.Dispose();
+        }
+
+        _tapePanel.Invalidate();
+    }
+
+    private void EvictStaleImages()
+    {
+        if (_imageCache.Count <= MaxCachedImages)
+            return;
+
+        var activeUrls = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var drop in _recentDrops)
+        {
+            if (!string.IsNullOrEmpty(drop.Image))
+            {
+                activeUrls.Add(drop.Image);
+            }
+        }
+
+        int attempts = _imageCacheOrder.Count;
+        while (_imageCache.Count > MaxCachedImages && attempts-- > 0 && _imageCacheOrder.TryDequeue(out string? oldest))
+        {
+            if (activeUrls.Contains(oldest))
+            {
+                _imageCacheOrder.Enqueue(oldest);
+                continue;
+            }
+
+            if (_imageCache.TryRemove(oldest, out Image? removed))
+            {
+                removed.Dispose();
+            }
+        }
     }
 
     private static Image ResizeImage(Image image, int size)
@@ -621,7 +686,7 @@ public sealed class MainForm : Form
 
     private void TrimLog()
     {
-        int lines = _logBox.Lines.Length;
+        int lines = _logBox.GetLineFromCharIndex(_logBox.TextLength) + 1;
         if (lines > MaxLogLines)
         {
             int charIndex = _logBox.GetFirstCharIndexFromLine(lines - MaxLogLines);

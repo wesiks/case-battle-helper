@@ -70,22 +70,30 @@ public sealed class DropAnalyzer
         TotalDropsAnalyzed++;
 
         var window = GetLastDrops(Math.Min(_windowSize, _dropsHistory.Count));
-        double p80 = GetPercentile(window, 0.8);
-        double median = GetMedian(window);
+        var (median, p80) = GetMedianAndPercentile(window, 0.8);
 
         if (IsDryDrop(drop, median) && !IsHotDrop(drop, p80))
         {
             ConsecutiveDryDrops++;
+            if (ConsecutiveDryDrops == 1)
+            {
+                PreviousDroughtLength = 0;
+            }
             WinStreak = 0;
             return;
         }
 
-        if (WinStreak == 0 && ConsecutiveDryDrops > 0)
+        bool hot = IsHotDrop(drop, p80);
+        if (ConsecutiveDryDrops > 0)
         {
             PreviousDroughtLength = ConsecutiveDryDrops;
         }
+        else if (!hot)
+        {
+            PreviousDroughtLength = 0;
+        }
 
-        WinStreak = IsHotDrop(drop, p80) ? (WinStreak + 1) : 0;
+        WinStreak = hot ? (WinStreak + 1) : 0;
         ConsecutiveDryDrops = 0;
     }
 
@@ -136,15 +144,14 @@ public sealed class DropAnalyzer
         int count = window.Count;
         double avgPrice = window.Average(d => d.Price);
         double shortAvgPrice = shortWindow.Count > 0 ? shortWindow.Average(d => d.Price) : avgPrice;
-        double p80 = GetPercentile(window, 0.8);
-        double median = GetMedian(window);
+        var (median, p80) = GetMedianAndPercentile(window, 0.8);
 
         double momentum = avgPrice > 1.0 ? (shortAvgPrice / avgPrice) : 1.0;
-        double highMultShare = (double)window.Count(d => d.Multiplier >= 3.0) / count;
+        double highMultShare = (double)window.Count(d => d.Multiplier >= MinMultiplierThreshold) / count;
         double fatShare = (double)window.Count(d => IsFatItem(d, p80)) / count;
         double caseOpenRate = (double)window.Count(d => d.CaseId == 1) / count;
 
-        double shortMultShare = shortWindow.Count > 0 ? ((double)shortWindow.Count(d => d.Multiplier >= 3.0) / shortWindow.Count) : 0.0;
+        double shortMultShare = shortWindow.Count > 0 ? ((double)shortWindow.Count(d => d.Multiplier >= MinMultiplierThreshold) / shortWindow.Count) : 0.0;
         double shortFatShare = shortWindow.Count > 0 ? ((double)shortWindow.Count(d => IsFatItem(d, p80)) / shortWindow.Count) : 0.0;
 
         return new Dictionary<string, double>
@@ -322,7 +329,7 @@ public sealed class DropAnalyzer
             score += 12.0;
             reasons.Add($"{itemName} ×{lastDrop.Multiplier:0.0}");
         }
-        else if (lastDrop.Multiplier >= 3.0)
+        else if (lastDrop.Multiplier >= MinMultiplierThreshold)
         {
             score += 8.0;
             reasons.Add($"{itemName} ×{lastDrop.Multiplier:0.0}");
@@ -403,13 +410,13 @@ public sealed class DropAnalyzer
 
     private static bool IsGodDrop(DropItem item)
     {
-        if (item.Multiplier >= 7.0) return true;
+        if (item.Multiplier >= GodMultiplierThreshold) return true;
         return item.Price >= 12000.0;
     }
 
     private static bool IsHotDrop(DropItem item, double p80)
     {
-        return IsFatItem(item, p80) || (item.Multiplier >= 3.0);
+        return IsFatItem(item, p80) || (item.Multiplier >= MinMultiplierThreshold);
     }
 
     private static bool IsDryDrop(DropItem item, double median)
@@ -421,20 +428,20 @@ public sealed class DropAnalyzer
         return false;
     }
 
-    private static double GetMedian(IReadOnlyList<DropItem> list)
+    private static (double Median, double Percentile) GetMedianAndPercentile(IReadOnlyList<DropItem> list, double percentile)
     {
-        if (list.Count == 0) return 0.0;
-        var prices = list.Select(d => d.Price).OrderBy(p => p).ToList();
-        int mid = prices.Count / 2;
-        return prices.Count % 2 != 0 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2.0;
-    }
+        if (list.Count == 0) return (0.0, 0.0);
+        var prices = new double[list.Count];
+        for (int i = 0; i < list.Count; i++)
+        {
+            prices[i] = list[i].Price;
+        }
+        Array.Sort(prices);
 
-    private static double GetPercentile(IReadOnlyList<DropItem> list, double percentile)
-    {
-        if (list.Count == 0) return 0.0;
-        var prices = list.Select(d => d.Price).OrderBy(p => p).ToList();
-        int idx = (int)Math.Clamp(Math.Round((prices.Count - 1) * percentile), 0, prices.Count - 1);
-        return prices[idx];
+        int mid = prices.Length / 2;
+        double median = prices.Length % 2 != 0 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2.0;
+        int idx = (int)Math.Clamp(Math.Round((prices.Length - 1) * percentile), 0, prices.Length - 1);
+        return (median, prices[idx]);
     }
 
     private static string GetTruncatedName(DropItem drop)

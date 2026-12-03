@@ -7,11 +7,22 @@ namespace CaseBattleHelper.UI.Controls;
 
 public sealed class HeaderPanel : Panel
 {
+    private readonly Font _titleFont = UITheme.GetFont(26f, FontStyle.Bold);
+
     public HeaderPanel()
     {
         DoubleBuffered = true;
         Height = 64;
         Dock = DockStyle.Top;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _titleFont.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -31,13 +42,11 @@ public sealed class HeaderPanel : Panel
             g.FillRectangle(lineBrush, 0, Height - 3, Width, 3);
         }
 
-        using Font fontOrange = UITheme.GetFont(26f, FontStyle.Bold);
-        using Font fontWhite = UITheme.GetFont(26f, FontStyle.Bold);
         using SolidBrush brushOrange = new SolidBrush(UITheme.AccentOrange);
         using SolidBrush brushWhite = new SolidBrush(UITheme.TextWhite);
 
-        g.DrawString("CASE", fontOrange, brushOrange, 20f, 12f);
-        float w = g.MeasureString("CASE", fontOrange).Width;
-        g.DrawString(" BATTLE HELPER", fontWhite, brushWhite, 20f + w - 6f, 12f);
+        g.DrawString("CASE", _titleFont, brushOrange, 20f, 12f);
+        float w = g.MeasureString("CASE", _titleFont).Width;
+        g.DrawString(" BATTLE HELPER", _titleFont, brushWhite, 20f + w - 6f, 12f);
     }
 }

@@ -18,9 +18,8 @@ public sealed class WebViewManager : IDisposable
     private readonly Action<string> _onStatusChanged;
     private readonly Action<string> _onLogMessage;
 
-    private Control? _parentControl;
     private bool _initialized;
-    private bool _isDisposed;
+    private volatile bool _isDisposed;
     private CancellationTokenSource? _cts;
     private Task? _wsWorkerTask;
 
@@ -33,9 +32,9 @@ public sealed class WebViewManager : IDisposable
 
     public void Attach(Control parent)
     {
+        _ = parent;
         if (_initialized) return;
         _initialized = true;
-        _parentControl = parent;
 
         _cts = new CancellationTokenSource();
         _wsWorkerTask = Task.Run(() => WebSocketWorkerLoopAsync(_cts.Token));
@@ -89,11 +88,17 @@ public sealed class WebViewManager : IDisposable
                     if (result.MessageType == WebSocketMessageType.Close)
                         break;
 
-                    string rawText = Encoding.UTF8.GetString(ms.ToArray());
+                    string rawText = ms.TryGetBuffer(out ArraySegment<byte> segment)
+                        ? Encoding.UTF8.GetString(segment)
+                        : Encoding.UTF8.GetString(ms.ToArray());
                     ProcessIncomingPayload(rawText);
                 }
             }
             catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
             {
                 break;
             }
@@ -145,10 +150,16 @@ public sealed class WebViewManager : IDisposable
             text = text.Substring(0, text.Length - 1).TrimEnd();
         }
 
+        if (!text.StartsWith('{') && !text.StartsWith('['))
+            return;
+
         try
         {
             using var doc = JsonDocument.Parse(text);
             var root = doc.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object)
+                return;
 
             if (root.TryGetProperty("ol", out var olProp) && olProp.ValueKind == JsonValueKind.Number)
             {
@@ -171,8 +182,9 @@ public sealed class WebViewManager : IDisposable
                 }
             }
         }
-        catch
+        catch (JsonException ex)
         {
+            _onLogMessage($"WS JSON ошибка: {ex.Message}");
         }
     }
 
@@ -184,6 +196,21 @@ public sealed class WebViewManager : IDisposable
         try
         {
             _cts?.Cancel();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            _wsWorkerTask?.Wait(500);
+        }
+        catch
+        {
+        }
+
+        try
+        {
             _cts?.Dispose();
         }
         catch
